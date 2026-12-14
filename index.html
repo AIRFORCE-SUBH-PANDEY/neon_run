@@ -1414,44 +1414,29 @@
       const s = projectScale(ent.z);
 
       if (ent.type === 'obs') {
-        // Draw the barricade as a perspective trapezoid between this lane's
-        // actual projected boundaries, so it cannot spill over the road edge.
-        const h = 82 * s;
-        const topY = y - h;
-        const horizonY = height * 0.34;
-        const bottomY = height * 0.96;
-        const topP = Math.max(0, Math.min(1, (topY - horizonY) / (bottomY - horizonY)));
-        const topZ = Math.max(ent.z, Math.min(1, 1 - Math.pow(topP, 1 / 2.1)));
-        const inset = 0.04;
-        const leftBottom = laneToScreenX(ent.lane - 0.5 + inset, ent.z);
-        const rightBottom = laneToScreenX(ent.lane + 0.5 - inset, ent.z);
-        const leftTop = laneToScreenX(ent.lane - 0.5 + inset, topZ);
-        const rightTop = laneToScreenX(ent.lane + 0.5 - inset, topZ);
+        // Keep the barricade flat and entirely inside its lane. Calculate both
+        // edges at the same depth; never stretch the top toward the horizon.
+        const laneLeft = laneToScreenX(ent.lane - 0.5, ent.z);
+        const laneRight = laneToScreenX(ent.lane + 0.5, ent.z);
+        const laneWidth = Math.max(0, laneRight - laneLeft);
+        const w = laneWidth * 0.80;
+        const h = 68 * s;
+        const left = Math.max(laneLeft + laneWidth * 0.10, x - w / 2);
+        const right = Math.min(laneRight - laneWidth * 0.10, x + w / 2);
+        const safeWidth = Math.max(2, right - left);
+        const top = y - h;
         ctx.save();
-        ctx.beginPath();
-        ctx.moveTo(leftTop, topY);
-        ctx.lineTo(rightTop, topY);
-        ctx.lineTo(rightBottom, y);
-        ctx.lineTo(leftBottom, y);
-        ctx.closePath();
         ctx.fillStyle = currentTheme.obs;
         ctx.shadowColor = currentTheme.obs;
-        ctx.shadowBlur = 30 * s;
-        ctx.fill();
+        ctx.shadowBlur = 18 * s;
+        ctx.fillRect(left, top, safeWidth, h);
         ctx.shadowBlur = 0;
         ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = Math.max(1, 3.5 * s);
-        ctx.stroke();
-        // Bright top band follows the perspective-shaped upper edge.
-        ctx.beginPath();
-        ctx.moveTo(leftTop, topY);
-        ctx.lineTo(rightTop, topY);
-        ctx.lineTo(rightTop, topY + Math.max(2, 7 * s));
-        ctx.lineTo(leftTop, topY + Math.max(2, 7 * s));
-        ctx.closePath();
+        ctx.lineWidth = Math.max(1, 2.5 * s);
+        ctx.strokeRect(left, top, safeWidth, h);
         ctx.fillStyle = '#ffffff';
         ctx.globalAlpha = 0.9;
-        ctx.fill();
+        ctx.fillRect(left, top, safeWidth, Math.max(2, 6 * s));
         ctx.globalAlpha = 1;
         ctx.restore();
       } else {
