@@ -428,7 +428,7 @@
         </div>
         <div class="stat-tile best">
           <div class="val" id="finalBestVal">0</div>
-          <div class="lbl">All-Time Best</div>
+          <div class="lbl" id="finalBestLabel">All-Time Best</div>
         </div>
       </div>
 
@@ -826,7 +826,7 @@
       currentSeed = customSeed;
       modeBadge.textContent = `VS RIVAL (${challengeTarget})`;
     } else if (mode === 'MULTIPLAYER') {
-      currentSeed = customSeed;
+      currentSeed = Number.isFinite(Number(customSeed)) ? Number(customSeed) : 1;
       modeBadge.textContent = 'LIVE MULTIPLAYER';
     } else {
       currentSeed = Math.floor(Math.random() * 999999);
@@ -923,8 +923,13 @@
       banner.textContent = finalScore > targetChallengeScore ? '🔥 RIVAL DEFEATED!' : `RIVAL TARGET: ${targetChallengeScore}`;
       banner.classList.remove('hidden');
     } else if (mode === 'MULTIPLAYER') {
-      banner.textContent = 'RUN FINISHED · WAITING FOR RIVAL';
+      const rivalScore = neonRemotePlayer ? Math.floor(neonRemotePlayer.score || 0) : 0;
+      banner.textContent = neonRemotePlayer && neonRemotePlayer.alive
+        ? 'RIVAL STILL RUNNING · LIVE SCORE ' + rivalScore
+        : 'WAITING FOR RIVAL RESULT…';
       banner.classList.remove('hidden');
+      document.getElementById('finalBestLabel').textContent = 'Rival Live Score';
+      document.getElementById('finalBestVal').textContent = neonRemotePlayer ? rivalScore : '…';
     } else {
       banner.classList.add('hidden');
     }
@@ -1511,23 +1516,26 @@
       }
     }
 
-    // Live rival is deliberately drawn AFTER the local runner so both remain visible.
-    if (neonMpActive && neonRemotePlayer && state === 'PLAYING') {
-      const rz = 0.105;
+    // High-contrast live rival marker, updated from the shared WebSocket room.
+    if (neonMpActive && neonRemotePlayer && (state === 'PLAYING' || state === 'GAMEOVER')) {
+      const rz = 0.085;
       const lane = Math.max(0, Math.min(2, Number(neonRemotePlayer.lane) || 0));
       const laneWidth = Math.abs(laneToScreenX(1, rz) - laneToScreenX(0, rz));
       const side = String(neonPlayerId || '') < String(neonRemotePlayer.id || '') ? 1 : -1;
-      const rx = laneToScreenX(lane, rz) + side * laneWidth * 0.24;
+      const rx = laneToScreenX(lane, rz) + side * laneWidth * 0.30;
       const ry = projectY(rz);
-      const rr = 25 * projectScale(rz);
+      const rr = 28 * projectScale(rz);
       ctx.save();
-      ctx.globalAlpha = neonRemotePlayer.alive ? 1 : 0.42;
-      ctx.fillStyle = '#ff4f8b'; ctx.shadowColor = '#ff4f8b'; ctx.shadowBlur = 30;
+      ctx.globalAlpha = neonRemotePlayer.alive ? 1 : 0.38;
+      ctx.fillStyle = '#ff2f86'; ctx.shadowColor = '#ff2f86'; ctx.shadowBlur = 34;
       ctx.beginPath(); ctx.arc(rx, ry - rr, rr, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(rx, ry - rr, rr * 0.42, 0, Math.PI * 2); ctx.fill();
+      ctx.lineWidth = 3; ctx.strokeStyle = '#ffffff';
+      ctx.beginPath(); ctx.arc(rx, ry - rr, rr * 1.22, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.arc(rx, ry - rr, rr * 0.43, 0, Math.PI * 2); ctx.fill();
       ctx.shadowBlur = 0; ctx.globalAlpha = 1;
-      ctx.font = 'bold 11px Orbitron, sans-serif'; ctx.textAlign = 'center';
-      ctx.fillStyle = '#ff8bb2'; ctx.fillText(neonRemotePlayer.name || 'RIVAL', rx, ry - rr - 12);
+      ctx.font = 'bold 12px Orbitron, sans-serif'; ctx.textAlign = 'center';
+      ctx.fillStyle = '#ff8bb2'; ctx.fillText('RIVAL · ' + Math.floor(neonRemotePlayer.score || 0), rx, ry - rr - 15);
       ctx.restore();
     }
 
@@ -1587,13 +1595,27 @@
       if(msg.type==='neon-created'){neonMpActive=true;neonPlayerId=msg.playerId;neonRoomCode=msg.room;document.getElementById('neonRoomInput').value=msg.room;neonStatus('ROOM '+msg.room+' CREATED · SHARE THE CODE');return}
       if(msg.type==='neon-joined'){neonPlayerId=msg.playerId;neonRoomCode=msg.room;return;}
       if(msg.type==='neon-state'){
-        const other=(msg.players||[]).find(p=>p.id!==neonPlayerId); if(other)neonRemotePlayer=other;
+        const other=(msg.players||[]).find(p=>p.id!==neonPlayerId);
+        if(other){
+          neonRemotePlayer=other;
+          if(mode==='MULTIPLAYER' && state==='GAMEOVER'){
+            const rivalScore=Math.floor(other.score||0);
+            const label=document.getElementById('finalBestLabel');
+            const value=document.getElementById('finalBestVal');
+            if(label)label.textContent=other.alive?'Rival Live Score':'Rival Final Score';
+            if(value)value.textContent=rivalScore;
+            const banner=document.getElementById('recordBanner');
+            if(banner && other.alive){banner.textContent='RIVAL STILL RUNNING · LIVE SCORE '+rivalScore;banner.classList.remove('hidden');}
+          }
+        }
         if(msg.status==='waiting')neonStatus('WAITING FOR PLAYER 2 · ROOM '+msg.room);
+        else if(other)neonStatus('LIVE RIVAL · SCORE '+Math.floor(other.score||0)+' · ROOM '+msg.room);
         return;
       }
       if(msg.type==='neon-start'){
-        neonMpActive=true;neonRoomCode=msg.room;neonPlayerId=neonPlayerId||null;
-        const other=(msg.players||[]).find(p=>p.id!==neonPlayerId); if(other)neonRemotePlayer=other;
+        neonMpActive=true;neonRoomCode=msg.room;
+        const other=(msg.players||[]).find(p=>p.id!==neonPlayerId);
+        if(other)neonRemotePlayer=other;
         neonStatus('BOTH PLAYERS READY · RACE STARTING');
         const delay=Math.max(0,(msg.startAt||Date.now())-Date.now());
         if(neonStartTimer)clearTimeout(neonStartTimer);
@@ -1602,8 +1624,14 @@
       }
       if(msg.type==='neon-result'){
         neonResult=msg;
+        const other=(msg.players||[]).find(p=>p.id!==neonPlayerId);
+        if(other)neonRemotePlayer=other;
         const banner=document.getElementById('recordBanner');
         if(banner){banner.textContent=msg.reason||'RACE COMPLETE';banner.classList.remove('hidden')}
+        const label=document.getElementById('finalBestLabel');
+        const value=document.getElementById('finalBestVal');
+        if(label)label.textContent='Rival Final Score';
+        if(value && other)value.textContent=Math.floor(other.score||0);
         neonStatus(msg.reason||'RACE COMPLETE');
         return;
       }
