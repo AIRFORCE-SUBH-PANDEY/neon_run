@@ -929,13 +929,10 @@
       banner.textContent = finalScore > targetChallengeScore ? '🔥 RIVAL DEFEATED!' : `RIVAL TARGET: ${targetChallengeScore}`;
       banner.classList.remove('hidden');
     } else if (mode === 'MULTIPLAYER') {
-      const rivalScore = neonRemotePlayer ? Math.floor(neonRemotePlayer.score || 0) : 0;
-      banner.textContent = neonRemotePlayer && neonRemotePlayer.alive
-        ? 'RIVAL STILL RUNNING · LIVE SCORE ' + rivalScore
-        : 'WAITING FOR RIVAL RESULT…';
+      banner.textContent = 'RUN ENDED · SYNCHRONISING FINAL MATCH RESULT…';
       banner.classList.remove('hidden');
-      document.getElementById('finalBestLabel').textContent = 'Rival Live Score';
-      document.getElementById('finalBestVal').textContent = neonRemotePlayer ? rivalScore : '…';
+      document.getElementById('finalBestLabel').textContent = 'Rival Score';
+      document.getElementById('finalBestVal').textContent = neonRemotePlayer ? Math.floor(neonRemotePlayer.score || 0) : '…';
     } else {
       banner.classList.add('hidden');
     }
@@ -1636,12 +1633,14 @@
         neonRemotePlayers=(msg.players||[]).filter(p=>p.id!==neonPlayerId);
         neonRemotePlayer=neonRemotePlayers[0]||null;
         if(state==='PLAYING')endGame(true);
+        const me=(msg.players||[]).find(p=>p.id===neonPlayerId);
         const winner=(msg.players||[]).find(p=>p.id===msg.winner);
         const banner=document.getElementById('recordBanner');
-        if(banner){banner.textContent=winner?(winner.id===neonPlayerId?'🏆 YOU WIN · MATCH COMPLETE':winner.name+' WINS · MATCH COMPLETE'):'MATCH DRAW';banner.classList.remove('hidden')}
+        if(banner){banner.textContent=winner?(winner.id===neonPlayerId?'🏆 YOU WIN · MATCH COMPLETE':winner.name+' WINS · MATCH COMPLETE'):'MATCH COMPLETE · DRAW';banner.classList.remove('hidden')}
+        document.getElementById('finalScoreVal').textContent=me?Math.floor(me.score||0):Math.floor(score);
         const label=document.getElementById('finalBestLabel');
         const value=document.getElementById('finalBestVal');
-        if(label)label.textContent='Winning Score';
+        if(label)label.textContent=winner?'WINNING SCORE':'MATCH RESULT';
         if(value)value.textContent=winner?Math.floor(winner.score||0):'—';
         neonRenderFinalScores(msg.players,msg.winner);
         neonStatus(msg.reason||'MATCH COMPLETE');
