@@ -305,6 +305,10 @@
       color: var(--orb); font-family: 'Orbitron', sans-serif; font-size: 0.78rem;
       font-weight: 700; letter-spacing: 2px; padding: 6px; margin-bottom: 16px;
     }
+    .mp-final-scores { margin:0 0 16px; padding:10px 14px; border:1px solid rgba(0,243,255,.35); background:rgba(0,0,0,.24); text-align:left; }
+    .mp-final-scores .score-row { display:flex; justify-content:space-between; gap:12px; padding:5px 0; color:#dcecff; font:700 .78rem 'Orbitron',sans-serif; }
+    .mp-final-scores .score-row.winner { color:var(--orb); }
+    .mp-final-scores .score-row .score-value { color:#00f3ff; font-variant-numeric:tabular-nums; }
 
     /* FLOATING SCORE POPUPS */
     #floatLayer {
@@ -399,6 +403,7 @@
         <button class="cyber-btn" id="neonCreateBtn">Create Room</button>
         <button class="cyber-btn secondary" id="neonJoinBtn">Join Room</button>
       </div>
+      <button class="cyber-btn hidden" id="neonStartBtn" style="margin-top:8px">START MATCH · HOST</button>
       <div class="share-box" style="margin-top:8px">
         <input id="neonRoomInput" maxlength="5" placeholder="ROOM CODE (5 CHARACTERS)" />
         <button id="neonCopyBtn" type="button">Copy</button>
@@ -431,6 +436,7 @@
           <div class="lbl" id="finalBestLabel">All-Time Best</div>
         </div>
       </div>
+      <div class="mp-final-scores hidden" id="mpFinalScores"></div>
 
       <div class="btn-stack">
         <button class="cyber-btn" id="retryBtn">Retry Run</button>
@@ -732,7 +738,7 @@
   let activeGhostLog = [];
   let targetChallengeScore = 0;
   const NEON_WS_URL = 'wss://snake-server-p3x7.onrender.com';
-  let neonSocket = null, neonMpActive = false, neonPlayerId = null, neonRoomCode = '', neonRemotePlayer = null, neonLastSend = 0, neonStartTimer = null, neonResult = null;
+  let neonSocket = null, neonMpActive = false, neonPlayerId = null, neonRoomCode = '', neonRemotePlayer = null, neonRemotePlayers = [], neonLastSend = 0, neonStartTimer = null, neonResult = null;
 
   // --- UI ELEMENTS ---
   const scoreEl = document.getElementById('scoreDisplay');
@@ -875,7 +881,7 @@
     if (neonMpActive) { document.getElementById('neonMpStatus').textContent = 'LIVE RACE · SAME TRACK SEED · ROOM ' + neonRoomCode; }
   }
 
-  function endGame() {
+  function endGame(fromServer = false) {
     if (state !== 'PLAYING') return;
     state = 'GAMEOVER';
     fingerDragging = false;
@@ -889,7 +895,7 @@
     spawnExplosion(laneToScreenX(playerVisualX, 0.08), projectY(0.08), currentTheme.obs, 55);
 
     const finalScore = Math.floor(score);
-    if (neonMpActive && neonSocket && neonSocket.readyState === WebSocket.OPEN) neonSocket.send(JSON.stringify({type:'neon-finish',score:finalScore}));
+    if (neonMpActive && !fromServer && neonSocket && neonSocket.readyState === WebSocket.OPEN) neonSocket.send(JSON.stringify({type:'neon-finish',score:finalScore}));
     let isNewBest = false;
     if (finalScore > saveData.best) {
       saveData.best = finalScore;
@@ -1516,27 +1522,29 @@
       }
     }
 
-    // High-contrast live rival marker, updated from the shared WebSocket room.
-    if (neonMpActive && neonRemotePlayer && (state === 'PLAYING' || state === 'GAMEOVER')) {
+    // Draw every opponent in the shared multiplayer room.
+    if (neonMpActive && neonRemotePlayers.length && (state === 'PLAYING' || state === 'GAMEOVER')) {
       const rz = 0.085;
-      const lane = Math.max(0, Math.min(2, Number(neonRemotePlayer.lane) || 0));
       const laneWidth = Math.abs(laneToScreenX(1, rz) - laneToScreenX(0, rz));
-      const side = String(neonPlayerId || '') < String(neonRemotePlayer.id || '') ? 1 : -1;
-      const rx = laneToScreenX(lane, rz) + side * laneWidth * 0.30;
-      const ry = projectY(rz);
-      const rr = 28 * projectScale(rz);
-      ctx.save();
-      ctx.globalAlpha = neonRemotePlayer.alive ? 1 : 0.38;
-      ctx.fillStyle = '#ff2f86'; ctx.shadowColor = '#ff2f86'; ctx.shadowBlur = 34;
-      ctx.beginPath(); ctx.arc(rx, ry - rr, rr, 0, Math.PI * 2); ctx.fill();
-      ctx.lineWidth = 3; ctx.strokeStyle = '#ffffff';
-      ctx.beginPath(); ctx.arc(rx, ry - rr, rr * 1.22, 0, Math.PI * 2); ctx.stroke();
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath(); ctx.arc(rx, ry - rr, rr * 0.43, 0, Math.PI * 2); ctx.fill();
-      ctx.shadowBlur = 0; ctx.globalAlpha = 1;
-      ctx.font = 'bold 12px Orbitron, sans-serif'; ctx.textAlign = 'center';
-      ctx.fillStyle = '#ff8bb2'; ctx.fillText('RIVAL · ' + Math.floor(neonRemotePlayer.score || 0), rx, ry - rr - 15);
-      ctx.restore();
+      neonRemotePlayers.forEach((rival, index) => {
+        const lane = Math.max(0, Math.min(2, Number(rival.lane) || 0));
+        const offset = (index - (neonRemotePlayers.length - 1) / 2) * 0.20;
+        const rx = laneToScreenX(lane, rz) + offset * laneWidth;
+        const ry = projectY(rz);
+        const rr = Math.max(15, (24 - index) * projectScale(rz));
+        ctx.save();
+        ctx.globalAlpha = rival.alive ? 1 : 0.38;
+        ctx.fillStyle = '#ff2f86'; ctx.shadowColor = '#ff2f86'; ctx.shadowBlur = 30;
+        ctx.beginPath(); ctx.arc(rx, ry - rr, rr, 0, Math.PI * 2); ctx.fill();
+        ctx.lineWidth = 2.5; ctx.strokeStyle = '#ffffff';
+        ctx.beginPath(); ctx.arc(rx, ry - rr, rr * 1.2, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath(); ctx.arc(rx, ry - rr, rr * 0.4, 0, Math.PI * 2); ctx.fill();
+        ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+        ctx.font = 'bold 10px Orbitron, sans-serif'; ctx.textAlign = 'center';
+        ctx.fillStyle = '#ff8bb2'; ctx.fillText((rival.name || 'RIVAL') + ' · ' + Math.floor(rival.score || 0), rx, ry - rr - 12);
+        ctx.restore();
+      });
     }
 
     for (const p of particles) {
@@ -1574,11 +1582,20 @@
 
 
   function neonStatus(message) { document.getElementById('neonMpStatus').textContent = message; }
+  function neonRenderFinalScores(players, winnerId) {
+    const box=document.getElementById('mpFinalScores');
+    if(!box)return;
+    box.innerHTML='<div style="color:var(--orb);font:700 .72rem Orbitron,sans-serif;margin-bottom:6px">FINAL MULTIPLAYER SCORES</div>' +
+      (players||[]).slice().sort((a,b)=>(b.score||0)-(a.score||0)).map(p =>
+        '<div class="score-row '+(p.id===winnerId?'winner':'')+'"><span>'+String(p.name||'PLAYER').replace(/[&<>"]/g,'')+(p.id===winnerId?' · WINNER':'')+'</span><span class="score-value">'+Math.floor(p.score||0)+'</span></div>'
+      ).join('');
+    box.classList.remove('hidden');
+  }
   function neonDisconnect() {
     if (neonStartTimer) { clearTimeout(neonStartTimer); neonStartTimer=null; }
     if (neonSocket && neonSocket.readyState === WebSocket.OPEN) neonSocket.send(JSON.stringify({type:'neon-leave'}));
     if (neonSocket) { try { neonSocket.close(); } catch (_) {} }
-    neonSocket=null; neonMpActive=false; neonPlayerId=null; neonRemotePlayer=null; neonRoomCode='';
+    neonSocket=null; neonMpActive=false; neonPlayerId=null; neonRemotePlayer=null; neonRemotePlayers=[]; neonRoomCode=''; document.getElementById('neonStartBtn').classList.add('hidden');
   }
   function neonConnect(action) {
     if (neonSocket && neonSocket.readyState < WebSocket.CLOSING) return neonStatus('Already connecting or in a room.');
@@ -1592,31 +1609,23 @@
     neonSocket.addEventListener('message',e=>{
       let msg; try{msg=JSON.parse(e.data)}catch(_){return}
       if(msg.type==='error'){neonStatus(msg.message);return}
-      if(msg.type==='neon-created'){neonMpActive=true;neonPlayerId=msg.playerId;neonRoomCode=msg.room;document.getElementById('neonRoomInput').value=msg.room;neonStatus('ROOM '+msg.room+' CREATED · SHARE THE CODE');return}
+      if(msg.type==='neon-created'){neonMpActive=true;neonPlayerId=msg.playerId;neonRoomCode=msg.room;document.getElementById('neonRoomInput').value=msg.room;document.getElementById('neonStartBtn').classList.remove('hidden');neonStatus('ROOM '+msg.room+' CREATED · UP TO 8 PLAYERS · SHARE CODE');return}
       if(msg.type==='neon-joined'){neonPlayerId=msg.playerId;neonRoomCode=msg.room;return;}
       if(msg.type==='neon-state'){
-        const other=(msg.players||[]).find(p=>p.id!==neonPlayerId);
-        if(other){
-          neonRemotePlayer=other;
-          if(mode==='MULTIPLAYER' && state==='GAMEOVER'){
-            const rivalScore=Math.floor(other.score||0);
-            const label=document.getElementById('finalBestLabel');
-            const value=document.getElementById('finalBestVal');
-            if(label)label.textContent=other.alive?'Rival Live Score':'Rival Final Score';
-            if(value)value.textContent=rivalScore;
-            const banner=document.getElementById('recordBanner');
-            if(banner && other.alive){banner.textContent='RIVAL STILL RUNNING · LIVE SCORE '+rivalScore;banner.classList.remove('hidden');}
-          }
-        }
-        if(msg.status==='waiting')neonStatus('WAITING FOR PLAYER 2 · ROOM '+msg.room);
-        else if(other)neonStatus('LIVE RIVAL · SCORE '+Math.floor(other.score||0)+' · ROOM '+msg.room);
+        neonRemotePlayers=(msg.players||[]).filter(p=>p.id!==neonPlayerId);
+        neonRemotePlayer=neonRemotePlayers[0]||null;
+        document.getElementById('neonStartBtn').classList.toggle('hidden',!(msg.status==='waiting'&&msg.hostId===neonPlayerId));
+        if(msg.status==='waiting')neonStatus((msg.players||[]).length+'/8 PLAYERS · '+(msg.players||[]).map(p=>p.name).join(', ')+' · ROOM '+msg.room+' · '+(msg.hostId===neonPlayerId?'START WHEN READY':'WAITING FOR HOST'));
+        else if(msg.status==='playing')neonStatus('LIVE MATCH · '+(msg.players||[]).length+' PLAYERS · ROOM '+msg.room);
+        if(mode==='MULTIPLAYER' && state==='GAMEOVER' && msg.status==='over')neonRenderFinalScores(msg.players,null);
         return;
       }
       if(msg.type==='neon-start'){
         neonMpActive=true;neonRoomCode=msg.room;
-        const other=(msg.players||[]).find(p=>p.id!==neonPlayerId);
-        if(other)neonRemotePlayer=other;
-        neonStatus('BOTH PLAYERS READY · RACE STARTING');
+        neonRemotePlayers=(msg.players||[]).filter(p=>p.id!==neonPlayerId);
+        neonRemotePlayer=neonRemotePlayers[0]||null;
+        document.getElementById('neonStartBtn').classList.add('hidden');
+        neonStatus('ALL PLAYERS READY · '+(msg.players||[]).length+' PLAYER RACE STARTING');
         const delay=Math.max(0,(msg.startAt||Date.now())-Date.now());
         if(neonStartTimer)clearTimeout(neonStartTimer);
         neonStartTimer=setTimeout(()=>{if(neonMpActive)startGame('MULTIPLAYER',msg.seed);},delay);
@@ -1624,15 +1633,18 @@
       }
       if(msg.type==='neon-result'){
         neonResult=msg;
-        const other=(msg.players||[]).find(p=>p.id!==neonPlayerId);
-        if(other)neonRemotePlayer=other;
+        neonRemotePlayers=(msg.players||[]).filter(p=>p.id!==neonPlayerId);
+        neonRemotePlayer=neonRemotePlayers[0]||null;
+        if(state==='PLAYING')endGame(true);
+        const winner=(msg.players||[]).find(p=>p.id===msg.winner);
         const banner=document.getElementById('recordBanner');
-        if(banner){banner.textContent=msg.reason||'RACE COMPLETE';banner.classList.remove('hidden')}
+        if(banner){banner.textContent=winner?(winner.id===neonPlayerId?'🏆 YOU WIN · MATCH COMPLETE':winner.name+' WINS · MATCH COMPLETE'):'MATCH DRAW';banner.classList.remove('hidden')}
         const label=document.getElementById('finalBestLabel');
         const value=document.getElementById('finalBestVal');
-        if(label)label.textContent='Rival Final Score';
-        if(value && other)value.textContent=Math.floor(other.score||0);
-        neonStatus(msg.reason||'RACE COMPLETE');
+        if(label)label.textContent='Winning Score';
+        if(value)value.textContent=winner?Math.floor(winner.score||0):'—';
+        neonRenderFinalScores(msg.players,msg.winner);
+        neonStatus(msg.reason||'MATCH COMPLETE');
         return;
       }
     });
@@ -1640,6 +1652,7 @@
     neonSocket.addEventListener('error',()=>neonStatus('Server unavailable. Multiplayer server may need a Render deploy.'));
   }
   document.getElementById('neonCreateBtn').onclick=()=>neonConnect('create');
+  document.getElementById('neonStartBtn').onclick=()=>{if(neonSocket&&neonSocket.readyState===WebSocket.OPEN)neonSocket.send(JSON.stringify({type:'neon-start'}));};
   document.getElementById('neonJoinBtn').onclick=()=>neonConnect('join');
   document.getElementById('neonCopyBtn').onclick=()=>{
     const code=document.getElementById('neonRoomInput').value;
