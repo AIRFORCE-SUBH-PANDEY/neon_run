@@ -872,7 +872,7 @@
     menuOverlay.classList.add('hidden');
     gameOverOverlay.classList.add('hidden');
     startMusic();
-    if (neonMpActive) { neonRemotePlayer = null; document.getElementById('neonMpStatus').textContent = 'LIVE RACE · SAME TRACK SEED'; }
+    if (neonMpActive) { document.getElementById('neonMpStatus').textContent = 'LIVE RACE · SAME TRACK SEED · ROOM ' + neonRoomCode; }
   }
 
   function endGame() {
