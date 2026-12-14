@@ -1559,6 +1559,7 @@
       let msg; try{msg=JSON.parse(e.data)}catch(_){return}
       if(msg.type==='error'){neonStatus(msg.message);return}
       if(msg.type==='neon-created'){neonMpActive=true;neonPlayerId=msg.playerId;neonRoomCode=msg.room;document.getElementById('neonRoomInput').value=msg.room;neonStatus('ROOM '+msg.room+' CREATED · SHARE THE CODE');return}
+      if(msg.type==='neon-joined'){neonPlayerId=msg.playerId;neonRoomCode=msg.room;return;}
       if(msg.type==='neon-state'){
         const other=(msg.players||[]).find(p=>p.id!==neonPlayerId); if(other)neonRemotePlayer=other;
         if(msg.status==='waiting')neonStatus('WAITING FOR PLAYER 2 · ROOM '+msg.room);
