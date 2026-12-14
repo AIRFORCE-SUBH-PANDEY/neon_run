@@ -254,6 +254,12 @@
       color: var(--orb); box-shadow: inset 0 0 12px rgba(255, 230, 0, 0.25);
     }
 
+
+    .neon-mp-controls{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+    .neon-mp-controls input{min-width:0;background:rgba(0,0,0,.5);border:1px solid rgba(0,243,255,.35);color:var(--orb);padding:10px;font-family:'Orbitron',sans-serif;text-transform:uppercase}
+    .neon-mp-status{font-size:.78rem;color:var(--ball);letter-spacing:1px;margin-top:8px;min-height:1.2em}
+    .neon-rival{position:absolute;left:50%;top:56%;transform:translate(-50%,-50%);z-index:11;background:rgba(0,0,0,.65);border:1px solid #ff4f8b;padding:5px 12px;color:#ff4f8b;font-family:'Orbitron',sans-serif;font-size:.7rem;pointer-events:none}
+
     /* CHALLENGE CODE INPUT */
     .share-box {
       display: flex; align-items: stretch;
@@ -386,6 +392,18 @@
 
       <div class="section-divider">Visual Grid Themes</div>
       <div class="themes" id="themeSelector"></div>
+
+
+      <div class="section-divider">Live Multiplayer Race</div>
+      <div class="neon-mp-controls">
+        <button class="cyber-btn" id="neonCreateBtn">Create Room</button>
+        <button class="cyber-btn secondary" id="neonJoinBtn">Join Room</button>
+      </div>
+      <div class="share-box" style="margin-top:8px">
+        <input id="neonRoomInput" maxlength="5" placeholder="ROOM CODE (5 CHARACTERS)" />
+        <button id="neonCopyBtn" type="button">Copy</button>
+      </div>
+      <div class="neon-mp-status" id="neonMpStatus" aria-live="polite">Race a friend live over the internet.</div>
 
       <div class="section-divider">Rival Ghost Challenge</div>
       <div class="share-box">
@@ -713,6 +731,8 @@
   let currentRunLog = [];
   let activeGhostLog = [];
   let targetChallengeScore = 0;
+  const NEON_WS_URL = 'wss://snake-server-p3x7.onrender.com';
+  let neonSocket = null, neonMpActive = false, neonPlayerId = null, neonRoomCode = '', neonRemotePlayer = null, neonLastSend = 0, neonStartTimer = null, neonResult = null;
 
   // --- UI ELEMENTS ---
   const scoreEl = document.getElementById('scoreDisplay');
@@ -805,6 +825,9 @@
     } else if (mode === 'CHALLENGE') {
       currentSeed = customSeed;
       modeBadge.textContent = `VS RIVAL (${challengeTarget})`;
+    } else if (mode === 'MULTIPLAYER') {
+      currentSeed = customSeed;
+      modeBadge.textContent = 'LIVE MULTIPLAYER';
     } else {
       currentSeed = Math.floor(Math.random() * 999999);
       modeBadge.textContent = 'ENDLESS RUN';
@@ -841,7 +864,7 @@
       ghostBadge.textContent = `GHOST: PB (${saveData.best})`;
     } else {
       activeGhostLog = [];
-      ghostBadge.textContent = 'GHOST: NONE';
+      ghostBadge.textContent = neonMpActive ? 'LIVE RIVAL' : 'GHOST: NONE';
     }
 
     state = 'PLAYING';
@@ -849,6 +872,7 @@
     menuOverlay.classList.add('hidden');
     gameOverOverlay.classList.add('hidden');
     startMusic();
+    if (neonMpActive) { neonRemotePlayer = null; document.getElementById('neonMpStatus').textContent = 'LIVE RACE · SAME TRACK SEED'; }
   }
 
   function endGame() {
@@ -865,6 +889,7 @@
     spawnExplosion(laneToScreenX(playerVisualX, 0.08), projectY(0.08), currentTheme.obs, 55);
 
     const finalScore = Math.floor(score);
+    if (neonMpActive && neonSocket && neonSocket.readyState === WebSocket.OPEN) neonSocket.send(JSON.stringify({type:'neon-finish',score:finalScore}));
     let isNewBest = false;
     if (finalScore > saveData.best) {
       saveData.best = finalScore;
@@ -896,6 +921,9 @@
       banner.classList.remove('hidden');
     } else if (mode === 'CHALLENGE') {
       banner.textContent = finalScore > targetChallengeScore ? '🔥 RIVAL DEFEATED!' : `RIVAL TARGET: ${targetChallengeScore}`;
+      banner.classList.remove('hidden');
+    } else if (mode === 'MULTIPLAYER') {
+      banner.textContent = 'RUN FINISHED · WAITING FOR RIVAL';
       banner.classList.remove('hidden');
     } else {
       banner.classList.add('hidden');
@@ -1436,6 +1464,15 @@
       ctx.restore();
     }
 
+    // Live multiplayer rival runner
+    if (neonMpActive && neonRemotePlayer && neonRemotePlayer.alive && state === 'PLAYING') {
+      const rz=0.08, rx=laneToScreenX(neonRemotePlayer.lane,rz), ry=projectY(rz), rr=22*projectScale(rz);
+      ctx.save(); ctx.fillStyle='#ff4f8b'; ctx.shadowColor='#ff4f8b'; ctx.shadowBlur=24;
+      ctx.beginPath(); ctx.arc(rx,ry-rr,rr,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(rx,ry-rr,rr*.42,0,Math.PI*2); ctx.fill();
+      ctx.shadowBlur=0; ctx.restore();
+    }
+
     // Player Ball
     if (state !== 'GAMEOVER') {
       const blinkSkip = invulnTimer > 0 && Math.floor(invulnTimer * 20) % 2 === 0;
@@ -1489,6 +1526,10 @@
       const dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
       lastTime = now;
       update(dt);
+      if (neonMpActive && neonSocket && neonSocket.readyState === WebSocket.OPEN && now - neonLastSend > 100) {
+        neonLastSend = now;
+        neonSocket.send(JSON.stringify({type:'neon-update',lane:playerVisualX,score:Math.floor(score),alive:state==='PLAYING'}));
+      }
       draw();
     } else {
       lastTime = now;
@@ -1496,6 +1537,61 @@
     rafId = requestAnimationFrame(loop);
   }
   rafId = requestAnimationFrame(loop);
+
+
+  function neonStatus(message) { document.getElementById('neonMpStatus').textContent = message; }
+  function neonDisconnect() {
+    if (neonStartTimer) { clearTimeout(neonStartTimer); neonStartTimer=null; }
+    if (neonSocket && neonSocket.readyState === WebSocket.OPEN) neonSocket.send(JSON.stringify({type:'neon-leave'}));
+    if (neonSocket) { try { neonSocket.close(); } catch (_) {} }
+    neonSocket=null; neonMpActive=false; neonPlayerId=null; neonRemotePlayer=null; neonRoomCode='';
+  }
+  function neonConnect(action) {
+    if (neonSocket && neonSocket.readyState < WebSocket.CLOSING) return neonStatus('Already connecting or in a room.');
+    if (action==='join' && !document.getElementById('neonRoomInput').value.trim()) return neonStatus('Enter the room code first.');
+    neonSocket = new WebSocket(NEON_WS_URL);
+    neonStatus('Connecting to live race server…');
+    neonSocket.addEventListener('open',()=>{
+      const payload=action==='create'?{type:'neon-create',name:'Player 1'}:{type:'neon-join',room:document.getElementById('neonRoomInput').value.trim().toUpperCase(),name:'Player 2'};
+      neonSocket.send(JSON.stringify(payload));
+    });
+    neonSocket.addEventListener('message',e=>{
+      let msg; try{msg=JSON.parse(e.data)}catch(_){return}
+      if(msg.type==='error'){neonStatus(msg.message);return}
+      if(msg.type==='neon-created'){neonMpActive=true;neonPlayerId=msg.playerId;neonRoomCode=msg.room;document.getElementById('neonRoomInput').value=msg.room;neonStatus('ROOM '+msg.room+' CREATED · SHARE THE CODE');return}
+      if(msg.type==='neon-state'){
+        const other=(msg.players||[]).find(p=>p.id!==neonPlayerId); if(other)neonRemotePlayer=other;
+        if(msg.status==='waiting')neonStatus('WAITING FOR PLAYER 2 · ROOM '+msg.room);
+        return;
+      }
+      if(msg.type==='neon-start'){
+        neonMpActive=true;neonRoomCode=msg.room;neonPlayerId=neonPlayerId||null;
+        const other=(msg.players||[]).find(p=>p.id!==neonPlayerId); if(other)neonRemotePlayer=other;
+        neonStatus('BOTH PLAYERS READY · RACE STARTING');
+        const delay=Math.max(0,(msg.startAt||Date.now())-Date.now());
+        if(neonStartTimer)clearTimeout(neonStartTimer);
+        neonStartTimer=setTimeout(()=>{if(neonMpActive)startGame('MULTIPLAYER',msg.seed);},delay);
+        return;
+      }
+      if(msg.type==='neon-result'){
+        neonResult=msg;
+        const banner=document.getElementById('recordBanner');
+        if(banner){banner.textContent=msg.reason||'RACE COMPLETE';banner.classList.remove('hidden')}
+        neonStatus(msg.reason||'RACE COMPLETE');
+        return;
+      }
+    });
+    neonSocket.addEventListener('close',()=>{if(neonMpActive)neonStatus('Disconnected from multiplayer server.');});
+    neonSocket.addEventListener('error',()=>neonStatus('Server unavailable. Multiplayer server may need a Render deploy.'));
+  }
+  document.getElementById('neonCreateBtn').onclick=()=>neonConnect('create');
+  document.getElementById('neonJoinBtn').onclick=()=>neonConnect('join');
+  document.getElementById('neonCopyBtn').onclick=()=>{
+    const code=document.getElementById('neonRoomInput').value;
+    if(!code)return neonStatus('Create a room first.');
+    if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(code).then(()=>neonStatus('ROOM CODE COPIED')).catch(()=>neonStatus('Room code: '+code));
+    else neonStatus('Room code: '+code);
+  };
 
   // --- BUTTON BINDINGS ---
   document.getElementById('playEndlessBtn').onclick = () => startGame('ENDLESS');
@@ -1507,6 +1603,7 @@
       gameOverTimeout = null;
     }
     stopMusic();
+    if (neonMpActive) neonDisconnect();
     state = 'MENU';
     gameOverOverlay.classList.add('hidden');
     menuOverlay.classList.remove('hidden');
